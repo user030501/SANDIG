@@ -1,0 +1,86 @@
+/* Printing.
+ *
+ * The app chrome — sidebar, header, toolbars, action buttons — is not part of
+ * any document anyone wants on paper. Rather than tagging every one of those
+ * elements, this hides the whole page and reveals only the region marked
+ * `data-print-area`, which is the reliable approach across browsers: it uses
+ * `visibility` rather than `display`, so an ancestor being hidden does not stop
+ * the printable region inside it from showing.
+ *
+ * Anything that should never print, even inside a printable region, carries
+ * `.no-print`.
+ */
+
+@media print {
+  /* Hide everything... */
+  body * {
+    visibility: hidden;
+  }
+
+  /* ...then reveal just the printable region and its contents. */
+  [data-print-area],
+  [data-print-area] * {
+    visibility: visible;
+  }
+
+  [data-print-area] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: #fff;
+    color: #000;
+  }
+
+  .no-print,
+  .no-print * {
+    visibility: hidden !important;
+  }
+
+  /* Paper, not screen: drop the shadows, rounded cards and tinted grounds that
+     only make sense on a display, and let content flow past one page. */
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  .shadow-sm,
+  .shadow,
+  .shadow-md,
+  .shadow-lg {
+    box-shadow: none !important;
+  }
+
+  /* Keep a table row or a signature block from being split across a page. */
+  tr,
+  .print-keep {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  a[href]::after {
+    content: "";
+  }
+
+  @page {
+    margin: 14mm;
+  }
+}
+
+/* The printable slips are built in the DOM but never shown on screen. */
+.print-only {
+  display: none;
+}
+
+@media print {
+  .print-only {
+    display: block;
+  }
+}

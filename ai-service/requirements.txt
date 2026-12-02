@@ -1,0 +1,9 @@
+# Exact pins for reproducible installs. Note: scikit-learn must stay >=1.9.1 --
+# 1.6.0 had no wheels for Python 3.13+ and could not install on a current
+# interpreter without compiling from source; 1.9.1 ships cp314 wheels.
+# The model is retrained with train.py after any scikit-learn upgrade.
+fastapi==0.141.1
+uvicorn[standard]==0.54.0
+scikit-learn==1.9.1
+joblib==1.6.0
+pydantic==2.13.5

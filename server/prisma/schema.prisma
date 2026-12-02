@@ -1,0 +1,416 @@
+// SANDIG database schema.
+//
+// This mirrors the TypeScript interfaces in src/app/data/mockData.ts and
+// src/app/data/riskModel.ts — those are the contract. Field names match the
+// frontend exactly so the API can serialize straight to the shapes the pages
+// already consume.
+//
+// Enum note: several frontend union members contain spaces ("Low Risk",
+// "In Progress", "Chronic Illness"), which are not legal Prisma enum
+// identifiers. Each value is therefore declared in PascalCase and @map-ed to
+// the exact frontend string, so the database stores the literal the frontend
+// expects. src/codecs.ts converts between the two at the API boundary.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Enums ────────────────────────────────────────────────────────────────────
+
+enum RiskLevel {
+  LowRisk      @map("Low Risk")
+  ModerateRisk @map("Moderate Risk")
+  HighRisk     @map("High Risk")
+}
+
+enum ReferralStatus {
+  Pending
+  Received
+  InProgress @map("In Progress")
+  Completed
+  Escalated
+  Cancelled
+}
+
+// The internal approval lifecycle, deliberately a SEPARATE axis from
+// ReferralStatus above. A referral is drafted and submitted by a BHW, then
+// approved or returned by the Administrator. Only once it reaches Referred has
+// it actually left the office — which is where ReferralStatus (the downstream
+// tracking vocabulary: Pending, Received, In Progress, …) takes over.
+enum ReferralWorkflowStatus {
+  Draft
+  Submitted
+  Approved
+  Returned
+  Referred
+}
+
+enum FollowUpStatus {
+  Scheduled
+  Completed
+  Overdue
+  Missed
+}
+
+// Mirrors the disability categories actually used on the Barangay New Pandan
+// masterlist. Cancer and Rare Disease are their own categories by statute
+// (RA 11215 and RA 10747 respectively) and are deliberately NOT folded into
+// Chronic Illness. "Communication" carries the masterlist's "Speech and
+// Language Impairment".
+enum DisabilityType {
+  Physical
+  Visual
+  Hearing
+  Intellectual
+  Psychosocial
+  Communication
+  Learning
+  Mental
+  Cancer
+  RareDisease    @map("Rare Disease")
+  ChronicIllness @map("Chronic Illness")
+}
+
+enum PwdIdStatus {
+  Active
+  Expired
+  Pending
+}
+
+enum CaseStatus {
+  Open
+  Reviewed
+  Closed
+}
+
+enum UserStatus {
+  Active
+  Inactive
+}
+
+// Three roles, and only three. Stored as the snake_case literals the frontend
+// union uses, so no codec translation is needed for this one.
+enum UserRole {
+  SuperAdmin    @map("super_admin")
+  Administrator @map("administrator")
+  Bhw           @map("bhw")
+}
+
+enum UpdateType {
+  Referral
+  Status
+  Assessment
+  Risk
+  Profile
+}
+
+// ── Users ────────────────────────────────────────────────────────────────────
+
+// Three-role model, superseding the single-Administrator design of manuscript
+// Section 1.5 / FR-23 (the panel judged a single-user system too heavy a
+// workload for one coordinator):
+//
+//   super_admin    — manages accounts and reads the audit log. No case work.
+//   administrator  — the Assigned PWD Coordinator. Reviews and approves or
+//                    returns referrals, manages PWD records. Cannot author
+//                    referrals, cannot manage accounts.
+//   bhw            — Barangay Health Worker / Referral Encoder. Records
+//                    assessments, drafts and submits referrals, revises the
+//                    ones sent back. Cannot approve or delete.
+//
+// The Barangay Health Center itself remains an external, non-login entity.
+//
+// Deactivation is `status` (Active/Inactive), which login already enforces —
+// there is deliberately no separate is_active flag, so there is exactly one
+// source of truth for whether an account may sign in.
+model SystemUser {
+  id            String     @id @default(cuid())
+  fullName      String
+  username      String     @unique
+  passwordHash  String
+  role          UserRole   @default(Bhw)
+  status        UserStatus @default(Active)
+  lastLogin     DateTime?
+  contactNumber String     @default("")
+  email         String     @default("")
+  // Self-service password recovery — there is no email/SMS service to send a
+  // reset link through, so a security question stands in for one. Blank means
+  // recovery hasn't been set up yet; the account can only be reset by whoever
+  // can already sign in (see POST /auth/security-question).
+  securityQuestion   String @default("")
+  securityAnswerHash String @default("")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  assessments         Assessment[] @relation("AssessedBy")
+  confirmedAssessments Assessment[] @relation("ConfirmedBy")
+  auditLogs           AuditLog[]
+  createdReferrals    Referral[]   @relation("ReferralCreatedBy")
+  reviewedReferrals   Referral[]   @relation("ReferralReviewedBy")
+  caseNotes           CaseNote[]
+
+  @@map("system_users")
+}
+
+// ── PWD profiles ─────────────────────────────────────────────────────────────
+
+model PwdProfile {
+  id                    String         @id @default(cuid())
+  fullName              String
+  // Nullable: the masterlist leaves the birthdate blank for a handful of
+  // entries. A blank is recorded as NULL rather than guessed — an invented
+  // birthdate would silently corrupt every age-based figure in the reports.
+  dateOfBirth           DateTime?      @db.Date
+  sex                   String
+  address               String         @default("")
+  contactNumber         String         @default("")
+  // Household reach-back, separate from the PWD's own contactNumber: the PWD
+  // may not hold a phone themselves. Either is optional; at least one is
+  // requested by the form so a referral always has someone to call.
+  householdContactNumber String        @default("")
+  email                 String         @default("")
+  civilStatus           String         @default("")
+  // Primary disability — the one printed on the PWD ID card. Required, and
+  // what the reports and list filters group by: a PWD always has exactly one
+  // primary even when several are recorded.
+  disabilityType        DisabilityType
+  // Every disability the PWD carries, primary included. A JSON array of the
+  // exact display strings the frontend uses (e.g. ["Physical","Chronic
+  // Illness"]) — no PascalCase mapping needed since JSON isn't limited to
+  // enum identifiers the way a native column would be. Read through
+  // toApiDisabilityList(), which falls back to [disabilityType] when unset.
+  disabilityTypes       Json?
+  pwdIdNumber           String         @unique
+  pwdIdStatus           PwdIdStatus    @default(Active)
+  // Also nullable — the masterlist records NEW/RENEW (see registrationType),
+  // not a registration date.
+  dateRegistered        DateTime?      @db.Date
+  // Straight from the masterlist; no equivalent existed in the demo data.
+  educationalAttainment String         @default("")
+  occupation            String         @default("")
+  registrationType      String         @default("")
+  // These are blank by default, not "None"/"N/A". The masterlist carries none
+  // of them, and a default of "None" would assert — for 266 real residents —
+  // that they have no assistive device and no caregiver, which is a claim the
+  // records do not support. Blank reads as "not yet collected".
+  assistiveDevice       String         @default("")
+  householdSize         Int?
+  livingCondition       String         @default("")
+  supportSituation      String         @default("")
+  householdEmail        String         @default("")
+  caregiverName         String         @default("None")
+  caregiverRelationship String         @default("N/A")
+  caregiverContact      String         @default("N/A")
+  caregiverAvailability String         @default("No caregiver")
+  purok                 String
+  // Current confirmed risk level, denormalized for the FR-18 default ordering
+  // and FR-19 dashboard counts. Recomputed whenever an assessment is confirmed.
+  riskStatus            RiskLevel      @default(LowRisk)
+  active                Boolean        @default(true)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  assessments Assessment[]
+  referrals   Referral[]
+  atRiskCase  AtRiskCase?
+  caseNotes   CaseNote[]
+
+  @@index([riskStatus])
+  @@map("pwd_profiles")
+}
+
+
+// ── Assessments ──────────────────────────────────────────────────────────────
+
+// One assessment row is the authoritative record of a single scoring event.
+// It carries the intake answers, the six coded indicators, the server-computed
+// rule-based result, the advisory AI result (stored SEPARATELY — never merged
+// into one number, per FR-09), the human confirmation (FR-10/FR-11), and the
+// traceability fields required by FR-25.
+model Assessment {
+  id         String     @id @default(cuid())
+  pwdId      String
+  pwd        PwdProfile @relation(fields: [pwdId], references: [id], onDelete: Cascade)
+  date       DateTime   @default(now())
+  assessedById String
+  assessedBy   SystemUser @relation("AssessedBy", fields: [assessedById], references: [id])
+
+  // Intake answers (health + assistive device only — the system is scoped to
+  // health-related referral, so caregiver/accessibility/education are absent).
+  healthConcern     String @default("")
+  checkupAttendance String @default("Regular")
+  therapyAttendance String @default("Regular")
+  medicationAccess  String @default("Accessible")
+  deviceType        String @default("")
+  deviceCondition   String @default("Good")
+  needsRepair       Boolean @default(false)
+  needsReplacement  Boolean @default(false)
+  urgentNeed        String @default("")
+  remarks           String @default("")
+  recommendedAction String @default("")
+
+  // The six coded scoring indicators. Stored as six discrete booleans rather
+  // than a JSON blob: the set is fixed and closed, and the FR-19 "common health
+  // concerns" aggregate is a plain COUNT per column this way.
+  unresolvedHealthNeed   Boolean @default(false)
+  pendingReferral        Boolean @default(false)
+  missedCheckup          Boolean @default(false)
+  medicationConcern      Boolean @default(false)
+  treatmentTherapyNeed   Boolean @default(false)
+  urgentMedicalCondition Boolean @default(false)
+
+  // Rule-based result — computed server-side (FR-07), authoritative.
+  ruleScore               Int
+  ruleLevel               RiskLevel
+  ruleVersion             String  @default("rule-v1")
+  triggersImmediateReview Boolean @default(false)
+
+  // AI result — advisory only, kept in its own columns.
+  aiPredicted     RiskLevel?
+  aiProbLow       Float?
+  aiProbModerate  Float?
+  aiProbHigh      Float?
+  aiModelVersion  String?
+  aiPredictedAt   DateTime?
+
+  // Human confirmation — required before any referral action (FR-10/FR-11).
+  confirmedLevel RiskLevel?
+  confirmedById  String?
+  confirmedBy    SystemUser? @relation("ConfirmedBy", fields: [confirmedById], references: [id])
+  confirmedAt    DateTime?
+  overridden     Boolean?
+
+  atRiskCase AtRiskCase?
+
+  @@index([pwdId, date])
+  @@map("assessments")
+}
+
+// ── At-risk cases ────────────────────────────────────────────────────────────
+
+// Case-management state for a flagged PWD. The risk numbers themselves are NOT
+// duplicated here — they are read through `assessment`, so there is exactly one
+// source of truth for a score. The API composes the frontend's AtRiskCase shape
+// by joining the two.
+model AtRiskCase {
+  id             String         @id @default(cuid())
+  pwdId          String         @unique
+  pwd            PwdProfile     @relation(fields: [pwdId], references: [id], onDelete: Cascade)
+  assessmentId   String         @unique
+  assessment     Assessment     @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  flagReason     String
+  dateFlagged    DateTime       @default(now())
+  followUpStatus FollowUpStatus @default(Scheduled)
+  status         CaseStatus     @default(Open)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@map("at_risk_cases")
+}
+
+// ── Referrals ────────────────────────────────────────────────────────────────
+
+model Referral {
+  id             String         @id @default(cuid())
+  pwdId          String
+  pwd            PwdProfile     @relation(fields: [pwdId], references: [id], onDelete: Cascade)
+  // Always "Medical / Health" — SANDIG records Health Referrals only
+  // (manuscript Section 1.5, FR-06, FR-12). Kept for schema consistency and
+  // report legibility; it is never a user choice.
+  referralType   String         @default("Medical / Health")
+  identifiedNeed String
+  referralReason String
+  referredOffice String
+  receiverName   String         @default("")
+  referralDate   DateTime       @db.Date
+  followUpDate   DateTime?      @db.Date
+  // Follow-up progress uses its own vocabulary and is deliberately distinct
+  // from `status` below, which is the referral vocabulary.
+  followUpStatus FollowUpStatus @default(Scheduled)
+  priorityLevel  RiskLevel
+  status         ReferralStatus @default(Pending)
+  outcome        String         @default("")
+  remarks        String         @default("")
+
+  // ── Approval workflow (BHW drafts → Administrator reviews) ────────────────
+  // Draft → Submitted → Approved | Returned → (BHW edits) → Submitted →
+  // Approved → Referred. Enforced server-side in referrals.routes.ts; the
+  // transition table there is authoritative, not the client.
+  workflowStatus ReferralWorkflowStatus @default(Draft)
+  createdById    String?
+  createdBy      SystemUser?    @relation("ReferralCreatedBy", fields: [createdById], references: [id])
+  submittedAt    DateTime?
+  reviewedById   String?
+  reviewedBy     SystemUser?    @relation("ReferralReviewedBy", fields: [reviewedById], references: [id])
+  reviewedAt     DateTime?
+  /** Required when the Administrator returns a referral; the BHW reads it to know what to fix. */
+  reviewRemarks  String         @default("")
+
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([status])
+  @@index([followUpDate])
+  @@index([workflowStatus])
+  @@index([createdById])
+  @@map("referrals")
+}
+
+// ── Case notes ───────────────────────────────────────────────────────────────
+
+// Free-text field observations against a specific PWD, independent of the
+// scored assessment flow — a running log a coordinator can add to, edit, or
+// remove as a case develops.
+model CaseNote {
+  id        String     @id @default(cuid())
+  pwdId     String
+  pwd       PwdProfile @relation(fields: [pwdId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    SystemUser @relation(fields: [authorId], references: [id])
+  note      String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([pwdId, createdAt])
+  @@map("case_notes")
+}
+
+// ── Activity feed and audit trail ────────────────────────────────────────────
+
+model RecentUpdate {
+  id       String     @id @default(cuid())
+  type     UpdateType
+  actor    String
+  action   String
+  subject  String
+  dateTime DateTime   @default(now())
+
+  @@index([dateTime])
+  @@map("recent_updates")
+}
+
+// FR-22 audit trail. Written by centralized middleware, not per-route.
+model AuditLog {
+  id       String   @id @default(cuid())
+  userId   String?
+  user     SystemUser? @relation(fields: [userId], references: [id])
+  userName String
+  action   String
+  /** The entity class the action touched, e.g. "Referrals", "Account Settings". */
+  module   String
+  /** The specific row acted on, when the route identifies one. Empty otherwise. */
+  entityId String   @default("")
+  method   String   @default("")
+  path     String   @default("")
+  status   Int      @default(0)
+  ip       String   @default("")
+  dateTime DateTime @default(now())
+
+  @@index([dateTime])
+  @@map("audit_logs")
+}
