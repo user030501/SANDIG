@@ -23,7 +23,10 @@ import { notificationsRouter } from "./routes/notifications.routes";
 
 export const app = express();
 
-app.set("trust proxy", true);
+// No reverse proxy sits in front of this server — it is reached directly, on
+// loopback or the barangay LAN. Trusting X-Forwarded-For here would let any
+// client on the LAN spoof req.ip and walk straight through the per-IP login
+// throttle in loginThrottle.ts.
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 

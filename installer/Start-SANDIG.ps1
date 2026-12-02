@@ -132,6 +132,7 @@ function Start-ManagedProcess {
 try {
     New-Item -ItemType Directory -Path $dataDir, $databaseDir, $logDir -Force | Out-Null
     $apiUrl = $null
+    $isFreshSetup = $false
     if (Test-Path $configPath) {
         $config = Get-Content $configPath -Raw | ConvertFrom-Json
         $apiUrl = "http://127.0.0.1:$($config.ServerPort)/api/health"
@@ -144,6 +145,7 @@ try {
             & $stopScript
         }
     } else {
+        $isFreshSetup = $true
         if (Test-Path $processPath) {
             $stopScript = Join-Path $PSScriptRoot "Stop-SANDIG.ps1"
             & $stopScript
@@ -210,6 +212,12 @@ try {
     $env:NODE_ENV = "production"
     $env:PORT = [string]$config.ServerPort
     $env:FRONTEND_DIST_DIR = Join-Path $installDir "frontend"
+    # SANDIG serves plain HTTP on the barangay office LAN, with no reverse proxy
+    # terminating TLS in front of it. A `secure` cookie only persists over HTTPS
+    # (browsers grant localhost an exception, which is why this would otherwise
+    # look fine on the server PC and silently fail to log in from every other
+    # device). Leave unset so sessions work from other PCs on the LAN.
+    $env:COOKIE_SECURE = "false"
 
     $null = Start-ManagedProcess $aiService "" $dataDir "ai"
     Wait-HttpReady "$($env:AI_SERVICE_URL)/health" 60
@@ -236,6 +244,27 @@ try {
     $apiUrl = "http://127.0.0.1:$($config.ServerPort)/api/health"
     Wait-HttpReady $apiUrl 45
     Start-Process "http://127.0.0.1:$($config.ServerPort)"
+
+    if ($isFreshSetup) {
+        $lanAddresses = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object {
+                $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" -and
+                $_.PrefixOrigin -ne "WellKnown"
+            } |
+            Select-Object -ExpandProperty IPAddress -Unique
+        Write-Host ""
+        Write-Host "SANDIG is running. Other PCs on this barangay office network can reach it at:" -ForegroundColor Cyan
+        if ($lanAddresses) {
+            foreach ($address in $lanAddresses) {
+                Write-Host "  http://$($address):$($config.ServerPort)" -ForegroundColor Cyan
+            }
+        } else {
+            Write-Host "  (No LAN network address was found on this PC. Connect it to the office network and restart SANDIG.)" -ForegroundColor Yellow
+        }
+        Write-Host "Only share this on the trusted office LAN -- it is plain HTTP, not encrypted." -ForegroundColor Yellow
+        Write-Host ""
+        Read-Host "Press Enter to continue"
+    }
 } catch {
     Write-Host "SANDIG could not start: $_" -ForegroundColor Red
     Write-Host "Logs: $logDir"

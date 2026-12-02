@@ -31,9 +31,16 @@ Name: "{group}\Stop SANDIG"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.
 
 [Run]
 Filename: "{app}\prereqs\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft Visual C++ runtime..."; Flags: runhidden waituntilterminated; Check: VCRedistNeedsInstall
+; Only the Express server (Start-SANDIG.ps1's ServerPort, picked from 31000-31299)
+; needs to accept connections from other barangay-office PCs. MariaDB and the AI
+; service stay bound to 127.0.0.1 and are deliberately not opened here. Scoped to
+; Private/Domain profiles only, never Public, so a laptop later used on open Wi-Fi
+; does not stay exposed.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""SANDIG Server (LAN)"" dir=in action=allow protocol=TCP localport=31000-31299 profile=private,domain"; StatusMsg: "Allowing SANDIG through the Windows Firewall for LAN access..."; Flags: runhidden waituntilterminated
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\Stop-SANDIG.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "StopSANDIG"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""SANDIG Server (LAN)"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveSANDIGFirewallRule"
 
 [Code]
 function VCRedistNeedsInstall: Boolean;

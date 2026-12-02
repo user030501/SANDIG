@@ -42,4 +42,9 @@ export const env = {
   aiServiceUrl: process.env.AI_SERVICE_URL ?? "http://localhost:8000",
   nodeEnv: process.env.NODE_ENV ?? "development",
   isProduction: process.env.NODE_ENV === "production",
+  // SANDIG serves plain HTTP on the barangay LAN with no reverse proxy, so a
+  // `secure` cookie (HTTPS-only, with a browser exception for localhost) would
+  // silently fail to persist on any other device's session. Opt in explicitly
+  // if a deployment ever terminates TLS in front of this server.
+  cookieSecure: process.env.COOKIE_SECURE === "true",
 };

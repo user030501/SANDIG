@@ -51,7 +51,7 @@ export function setAuthCookie(res: Response, token: string): void {
   res.cookie(AUTH_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: env.isProduction,
+    secure: env.cookieSecure,
     maxAge: TOKEN_TTL_SECONDS * 1000,
   });
 }

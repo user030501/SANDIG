@@ -37,7 +37,7 @@ python -m venv .venv && ./.venv/Scripts/python.exe -m pip install -r requirement
 
 # 3. Backend
 cd server
-cp .env.example .env          # fill in DATABASE_URL and JWT_SECRET
+cp .env.example .env          # fill in DATABASE_URL, JWT_SECRET, and SEED_SUPER_ADMIN_PASSWORD
 npm install
 npx prisma db push
 npm run seed
@@ -50,14 +50,28 @@ npm run dev                   # :5173
 
 Then open <http://localhost:5173>.
 
-| Username | Password     |
-| -------- | ------------ |
-| `admin`  | `sandig2026` |
-
-Seed credentials — change before any real deployment.
+Log in with username `superadmin` (default, from `SEED_SUPER_ADMIN_USERNAME`) and the
+password you set in `SEED_SUPER_ADMIN_PASSWORD` — the seed script never falls back to a
+default password, so there is no credential to look up here. See
+`server/.env.example` for the optional demo Administrator/BHW accounts.
 
 Check everything is connected: `curl http://localhost:5173/api/health` should
 report `database: connected` and `aiService: reachable`.
+
+## Deploying on the barangay office LAN
+
+The offline Windows installer (see [installer/README.md](installer/README.md)) runs
+SANDIG as plain HTTP, reachable from other PCs on the barangay office network at
+`http://<server-PC-LAN-IP>:<port>` — `Start-SANDIG.ps1` prints this address the first
+time it runs on a machine. MariaDB and the AI service stay bound to `127.0.0.1` and are
+never exposed to the LAN; only the Express server's port is opened in the Windows
+Firewall, and only for the Private/Domain network profiles, never Public.
+
+Plain HTTP was a deliberate choice over HTTPS here: a self-signed certificate would need
+to be manually trusted on every device on the LAN, for a closed, physically-controlled
+office network. The session cookie is **not** marked `secure` as a result (see
+`COOKIE_SECURE` in `server/.env.example`) — do not put this deployment on a network that
+mixes in untrusted devices (e.g. public Wi-Fi) without first adding TLS in front of it.
 
 ## Key design points
 
