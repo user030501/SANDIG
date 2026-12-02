@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { Search, Plus, Eye, Edit, ClipboardList } from "lucide-react";
 import { DISABILITY_TYPES, PUROKS, type PwdProfile, type AtRiskCase } from "../data/mockData";
 import { useApi } from "../lib/useApi";
+import { useAuth } from "../context/AuthContext";
 import { RiskBadge, PwdIdBadge } from "../components/StatusBadge";
 import { RiskScoreBadge, IndicatorPills } from "../components/RiskPanels";
 import { Input } from "../components/ui/input";
@@ -10,6 +11,8 @@ import { Input } from "../components/ui/input";
 
 
 export function PwdProfilesPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "administrator";
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [filterDisability, setFilterDisability] = useState("");
@@ -47,12 +50,16 @@ export function PwdProfilesPage() {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-900">PWD Profiles</h1>
-        <button
-          onClick={() => navigate("/pwd-profiles/new")}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-900 text-white text-sm rounded-lg hover:bg-blue-800 transition-colors"
-        >
-          <Plus size={16} /> Add PWD
-        </button>
+        {/* The Administrator owns the PWD register. A BHW reads it to assess
+            and refer, so the authoring actions are absent for them. */}
+        {isAdmin && (
+          <button
+            onClick={() => navigate("/pwd-profiles/new")}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-900 text-white text-sm rounded-lg hover:bg-blue-800 transition-colors"
+          >
+            <Plus size={16} /> Add PWD
+          </button>
+        )}
       </div>
 
       {/* Filters */}
@@ -142,13 +149,15 @@ export function PwdProfilesPage() {
                       >
                         <Eye size={15} />
                       </button>
-                      <button
-                        onClick={() => navigate(`/pwd-profiles/${p.id}/edit`)}
-                        title="Edit Profile"
-                        className="p-1.5 text-gray-600 hover:bg-gray-50 rounded"
-                      >
-                        <Edit size={15} />
-                      </button>
+                      {isAdmin && (
+                        <button
+                          onClick={() => navigate(`/pwd-profiles/${p.id}/edit`)}
+                          title="Edit Profile"
+                          className="p-1.5 text-gray-600 hover:bg-gray-50 rounded"
+                        >
+                          <Edit size={15} />
+                        </button>
+                      )}
                       <button
                         onClick={() => navigate(`/assessments/new/${p.id}`)}
                         title="New Assessment"

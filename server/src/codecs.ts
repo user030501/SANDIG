@@ -15,6 +15,7 @@ import {
   PwdIdStatus,
   CaseStatus,
   UserStatus,
+  UserRole,
   UpdateType,
 } from "@prisma/client";
 
@@ -25,6 +26,7 @@ export type ApiFollowUpStatus = "Scheduled" | "Completed" | "Overdue" | "Missed"
 export type ApiDisabilityType =
   | "Physical" | "Visual" | "Hearing" | "Intellectual"
   | "Psychosocial" | "Communication" | "Chronic Illness";
+export type ApiUserRole = "super_admin" | "administrator" | "bhw";
 
 const RISK_TO_API: Record<RiskLevel, ApiRiskLevel> = {
   LowRisk: "Low Risk",
@@ -73,7 +75,22 @@ const DISABILITY_FROM_API: Record<ApiDisabilityType, DisabilityType> = {
   "Chronic Illness": "ChronicIllness",
 };
 
+// Prisma generates enum *identifiers* (SuperAdmin), not the snake_case literals
+// they are @map-ed to in the database. The API and the frontend both speak
+// snake_case, so the two worlds are bridged here like every other enum.
+const ROLE_TO_API: Record<UserRole, ApiUserRole> = {
+  SuperAdmin: "super_admin",
+  Administrator: "administrator",
+  Bhw: "bhw",
+};
+const ROLE_FROM_API: Record<ApiUserRole, UserRole> = {
+  super_admin: "SuperAdmin",
+  administrator: "Administrator",
+  bhw: "Bhw",
+};
+
 export const toApiRisk = (v: RiskLevel): ApiRiskLevel => RISK_TO_API[v];
+export const toApiRole = (v: UserRole): ApiUserRole => ROLE_TO_API[v];
 export const toApiReferralStatus = (v: ReferralStatus): ApiReferralStatus => REFERRAL_TO_API[v];
 export const toApiDisability = (v: DisabilityType): ApiDisabilityType => DISABILITY_TO_API[v];
 // These three are already identical in both worlds.
@@ -86,6 +103,12 @@ export const toApiUpdateType = (v: UpdateType): string => v;
 export function fromApiRisk(v: string): RiskLevel {
   const mapped = RISK_FROM_API[v as ApiRiskLevel];
   if (!mapped) throw new BadEnumError("riskLevel", v, Object.keys(RISK_FROM_API));
+  return mapped;
+}
+
+export function fromApiRole(v: string): UserRole {
+  const mapped = ROLE_FROM_API[v as ApiUserRole];
+  if (!mapped) throw new BadEnumError("role", v, Object.keys(ROLE_FROM_API));
   return mapped;
 }
 

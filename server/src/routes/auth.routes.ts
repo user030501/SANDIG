@@ -6,7 +6,11 @@ import { asyncHandler, HttpError } from "../middleware/errors";
 import {
   clearAuthCookie, requireAuth, setAuthCookie, signToken, type AuthUser,
 } from "../middleware/auth";
-import { toApiUserStatus, toIsoDateTime } from "../codecs";
+import { serializeUser } from "../serializers";
+import { toApiRole } from "../codecs";
+import {
+  loginThrottle, recordLoginFailure, clearLoginFailures,
+} from "../middleware/loginThrottle";
 
 export const authRouter = Router();
 
@@ -15,23 +19,12 @@ const loginSchema = z.object({
   password: z.string().min(1, "Password is required."),
 });
 
-const serializeUser = (u: {
-  id: string; fullName: string; username: string; role: string;
-  status: "Active" | "Inactive"; lastLogin: Date | null; contactNumber: string;
-}) => ({
-  id: u.id,
-  fullName: u.fullName,
-  username: u.username,
-  role: u.role,
-  status: toApiUserStatus(u.status),
-  lastLogin: toIsoDateTime(u.lastLogin),
-  contactNumber: u.contactNumber,
-});
-
 authRouter.post(
   "/login",
+  loginThrottle,
   asyncHandler(async (req, res) => {
     const { username, password } = loginSchema.parse(req.body);
+    const ip = req.ip ?? "unknown";
 
     const user = await prisma.systemUser.findUnique({ where: { username } });
 
@@ -41,16 +34,28 @@ authRouter.post(
     const passwordOk = await bcrypt.compare(password, hash);
 
     if (!user || !passwordOk) {
+      recordLoginFailure(username, ip);
+      // The username that was ATTEMPTED, recorded for the audit trail. Without
+      // it the log shows that someone failed to sign in but not who they
+      // claimed to be, which is exactly what an incident review needs.
+      res.locals.attemptedUsername = username;
       throw new HttpError(401, "Invalid username or password.");
     }
     if (user.status !== "Active") {
+      // Counted as a failure too: an attacker who learns a username should not
+      // get unlimited attempts just because that account happens to be dormant.
+      recordLoginFailure(username, ip);
+      res.locals.attemptedUsername = username;
       throw new HttpError(403, "This account is inactive.");
     }
+
+    clearLoginFailures(username);
 
     const authUser: AuthUser = {
       id: user.id,
       username: user.username,
       fullName: user.fullName,
+      role: toApiRole(user.role),
     };
     // Populate req.user so the audit middleware attributes the login correctly.
     req.user = authUser;

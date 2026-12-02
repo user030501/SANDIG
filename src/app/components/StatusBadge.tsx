@@ -1,4 +1,4 @@
-import type { RiskLevel, ReferralStatus } from "../data/mockData";
+import type { RiskLevel, ReferralStatus, ReferralWorkflowStatus } from "../data/mockData";
 
 const RISK_CLASSES: Record<RiskLevel, string> = {
   "Low Risk": "bg-green-100 text-green-800 border-green-200",
@@ -14,6 +14,24 @@ const REFERRAL_CLASSES: Record<ReferralStatus, string> = {
   Escalated: "bg-orange-100 text-orange-800 border-orange-200",
   Cancelled: "bg-gray-100 text-gray-600 border-gray-200",
 };
+
+// Approval workflow. Deliberately a different palette from REFERRAL_CLASSES so
+// the two status axes are not mistaken for each other at a glance.
+const WORKFLOW_CLASSES: Record<ReferralWorkflowStatus, string> = {
+  Draft: "bg-gray-100 text-gray-700 border-gray-200",
+  Submitted: "bg-indigo-100 text-indigo-800 border-indigo-200",
+  Approved: "bg-teal-100 text-teal-800 border-teal-200",
+  Returned: "bg-rose-100 text-rose-800 border-rose-200",
+  Referred: "bg-violet-100 text-violet-800 border-violet-200",
+};
+
+export function WorkflowBadge({ status }: { status: ReferralWorkflowStatus }) {
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${WORKFLOW_CLASSES[status]}`}>
+      {status}
+    </span>
+  );
+}
 
 export function RiskBadge({ level }: { level: RiskLevel }) {
   return (

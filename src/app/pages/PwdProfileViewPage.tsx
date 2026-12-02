@@ -2,6 +2,7 @@ import { useParams, useNavigate } from "react-router";
 import { Edit, ClipboardList, ArrowRightLeft, Printer, ArrowLeft } from "lucide-react";
 import type { PwdProfile, Assessment, Referral, AtRiskCase } from "../data/mockData";
 import { useApi } from "../lib/useApi";
+import { useAuth } from "../context/AuthContext";
 import { RiskBadge, PwdIdBadge, ReferralBadge } from "../components/StatusBadge";
 import { RiskScoreBadge, IndicatorChecklist } from "../components/RiskPanels";
 
@@ -24,6 +25,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 export function PwdProfileViewPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "administrator";
+  const isBhw = user?.role === "bhw";
   const { id } = useParams();
   const navigate = useNavigate();
   const { data: profile, loading, error } = useApi<PwdProfile>(id ? `/pwd-profiles/${id}` : null, [id]);
@@ -49,13 +53,13 @@ export function PwdProfileViewPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" data-print-area>
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate("/pwd-profiles")}
-            className="p-2 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors"
+            className="p-2 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors no-print"
           >
             <ArrowLeft size={18} />
           </button>
@@ -68,26 +72,37 @@ export function PwdProfileViewPage() {
             </div>
           </div>
         </div>
-        <div className="flex gap-2 flex-wrap">
-          <button
-            onClick={() => navigate(`/pwd-profiles/${id}/edit`)}
-            className="flex items-center gap-2 px-3 py-2 border border-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            <Edit size={15} /> Edit Profile
-          </button>
+        <div className="flex gap-2 flex-wrap no-print">
+          {/* Editing the register is the Administrator's; authoring a
+              referral is the BHW's. Neither sees the other's action. */}
+          {isAdmin && (
+            <button
+              onClick={() => navigate(`/pwd-profiles/${id}/edit`)}
+              className="flex items-center gap-2 px-3 py-2 border border-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-50 transition-colors"
+            >
+              <Edit size={15} /> Edit Profile
+            </button>
+          )}
           <button
             onClick={() => navigate(`/assessments/new/${id}`)}
             className="flex items-center gap-2 px-3 py-2 border border-purple-200 text-purple-700 text-sm rounded-lg hover:bg-purple-50 transition-colors"
           >
             <ClipboardList size={15} /> New Assessment
           </button>
+          {isBhw && (
+            <button
+              /* Carry the PWD through, so the form opens with them already
+                 selected instead of making the BHW find them again. */
+              onClick={() => navigate(`/referrals/new?pwdId=${id}`)}
+              className="flex items-center gap-2 px-3 py-2 bg-blue-900 text-white text-sm rounded-lg hover:bg-blue-800 transition-colors"
+            >
+              <ArrowRightLeft size={15} /> Create Referral
+            </button>
+          )}
           <button
-            onClick={() => navigate("/referrals/new")}
-            className="flex items-center gap-2 px-3 py-2 bg-blue-900 text-white text-sm rounded-lg hover:bg-blue-800 transition-colors"
+            onClick={() => window.print()}
+            className="flex items-center gap-2 px-3 py-2 border border-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-50 transition-colors"
           >
-            <ArrowRightLeft size={15} /> Create Referral
-          </button>
-          <button className="flex items-center gap-2 px-3 py-2 border border-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-50 transition-colors">
             <Printer size={15} /> Print
           </button>
         </div>
@@ -105,7 +120,15 @@ export function PwdProfileViewPage() {
         </Section>
 
         <Section title="Disability Information">
-          <InfoRow label="Type of Disability" value={profile.disabilityType} />
+          <InfoRow label="Primary Disability" value={profile.disabilityType} />
+          <InfoRow
+            label="Additional Disabilities"
+            value={
+              profile.additionalDisabilities?.length
+                ? profile.additionalDisabilities.join(", ")
+                : "None"
+            }
+          />
           <InfoRow label="PWD ID Number" value={profile.pwdIdNumber} />
           <InfoRow label="PWD ID Status" value={<PwdIdBadge status={profile.pwdIdStatus} />} />
           <InfoRow label="Date Registered" value={profile.dateRegistered} />
@@ -115,8 +138,9 @@ export function PwdProfileViewPage() {
         <Section title="Household Information">
           <InfoRow label="Household Size" value={`${profile.householdSize} members`} />
           <InfoRow label="Living Condition" value={profile.livingCondition} />
-          <InfoRow label="Income Bracket" value={profile.incomeBracket} />
           <InfoRow label="Support Situation" value={profile.supportSituation} />
+          <InfoRow label="Household Contact" value={profile.householdContactNumber || "—"} />
+          <InfoRow label="Household Email" value={profile.householdEmail || "—"} />
         </Section>
 
         <Section title="Caregiver Information">

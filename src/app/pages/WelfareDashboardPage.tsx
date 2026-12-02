@@ -2,11 +2,16 @@ import { useNavigate } from "react-router";
 import { Plus, ClipboardList, Eye, ShieldAlert } from "lucide-react";
 import { type PwdProfile, type AtRiskCase, type Referral } from "../data/mockData";
 import { useApi } from "../lib/useApi";
+import { useAuth } from "../context/AuthContext";
 import { RISK_ORDER, MAX_RISK_SCORE } from "../data/riskModel";
 import { RiskBadge } from "../components/StatusBadge";
 
 export function WelfareDashboardPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  // Confirming a risk classification is the Administrator's call (FR-10/FR-11),
+  // so the link into the case detail page is not offered to a BHW.
+  const isAdmin = user?.role === "administrator";
 
   const { data: profileData, loading, error } = useApi<PwdProfile[]>("/pwd-profiles");
   const { data: caseData } = useApi<AtRiskCase[]>("/at-risk");
@@ -156,7 +161,7 @@ export function WelfareDashboardPage() {
                         >
                           <ClipboardList size={15} />
                         </button>
-                        {openCase && (
+                        {openCase && isAdmin && (
                           <button
                             onClick={() => navigate(`/at-risk/${openCase.id}`)}
                             title="Open case — risk result and confirmation"

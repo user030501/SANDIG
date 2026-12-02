@@ -1,9 +1,9 @@
 {
-  "model_version": "rf-20260727-provisional",
+  "model_version": "rf-20261202-provisional",
   "provisional": true,
   "dataset": "synthetic-seed",
   "data_source": "SYNTHETIC \u2014 generated indicator combinations. Not real barangay records. Pending approval of the data request to the Barangay Captain of New Pandan.",
-  "trained_at": "2026-07-27T00:11:45.634140+00:00",
+  "trained_at": "2026-12-02T09:34:32.765377+00:00",
   "n_samples": 1200,
   "features": [
     "unresolved_health_need",
@@ -26,11 +26,11 @@
   "cv_accuracy_mean": 0.9417,
   "cv_accuracy_std": 0.0173,
   "feature_importances": {
-    "unresolved_health_need": 0.1334,
-    "pending_referral": 0.1385,
-    "missed_checkup": 0.129,
-    "medication_concern": 0.122,
-    "treatment_therapy_need": 0.1359,
-    "urgent_medical_condition": 0.3412
+    "unresolved_health_need": 0.1342,
+    "pending_referral": 0.1308,
+    "missed_checkup": 0.1305,
+    "medication_concern": 0.1262,
+    "treatment_therapy_need": 0.1394,
+    "urgent_medical_condition": 0.3388
   }
 }

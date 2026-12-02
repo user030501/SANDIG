@@ -1,6 +1,7 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router";
-import { AuthProvider, useAuth } from "./context/AuthContext";
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router";
+import { AuthProvider, useAuth, ROLE_HOME, type UserRole } from "./context/AuthContext";
 import { AppLayout } from "./components/AppLayout";
+import { Toaster } from "./components/ui/sonner";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { UserManagementPage } from "./pages/UserManagementPage";
@@ -13,9 +14,9 @@ import { AtRiskCasesPage } from "./pages/AtRiskCasesPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { ReferralTrackingPage } from "./pages/ReferralTrackingPage";
 import { CreateReferralPage } from "./pages/CreateReferralPage";
+import { PendingApprovalPage } from "./pages/PendingApprovalPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
-import { MobileCaseUpdatePage } from "./pages/MobileCaseUpdatePage";
 import { CaseNotesPage } from "./pages/CaseNotesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
@@ -31,7 +32,7 @@ function SessionLoading() {
 function RootRedirect() {
   const { user, loading } = useAuth();
   if (loading) return <SessionLoading />;
-  return user ? <Navigate to="/dashboard" replace /> : <LoginPage />;
+  return user ? <Navigate to={ROLE_HOME[user.role]} replace /> : <LoginPage />;
 }
 
 /** Blocks the authenticated area until a real session exists. */
@@ -42,32 +43,60 @@ function RequireAuth() {
   return <AppLayout />;
 }
 
+/**
+ * Route-level role gate. The sidebar already hides what a role cannot use, but
+ * a hidden link is not a control — this stops a hand-typed URL, and the server
+ * rejects the same request independently. Landing on the role's own home page
+ * rather than an error screen keeps a mistyped URL from looking like a fault.
+ */
+function RequireRole({ roles }: { roles: UserRole[] }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/" replace />;
+  if (!roles.includes(user.role)) return <Navigate to={ROLE_HOME[user.role]} replace />;
+  return <Outlet />;
+}
+
 function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<RootRedirect />} />
       <Route element={<RequireAuth />}>
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/pwd-profiles" element={<PwdProfilesPage />} />
-        <Route path="/pwd-profiles/new" element={<PwdProfileFormPage />} />
-        <Route path="/pwd-profiles/:id" element={<PwdProfileViewPage />} />
-        <Route path="/pwd-profiles/:id/edit" element={<PwdProfileFormPage />} />
-        {/* Welfare: /assessments = dashboard; /assessments/new or /assessments/new/:pwdId = form */}
-        <Route path="/assessments" element={<WelfareDashboardPage />} />
-        <Route path="/assessments/new" element={<WelfareAssessmentPage />} />
-        <Route path="/assessments/new/:pwdId" element={<WelfareAssessmentPage />} />
-        <Route path="/at-risk" element={<AtRiskCasesPage />} />
-        {/* Case detail — dual risk result + Administrator confirmation */}
-        <Route path="/at-risk/:caseId" element={<CaseDetailPage />} />
-        <Route path="/referrals" element={<ReferralTrackingPage />} />
-        <Route path="/referrals/new" element={<CreateReferralPage />} />
-        <Route path="/case-notes" element={<CaseNotesPage />} />
-        <Route path="/mobile-update" element={<MobileCaseUpdatePage />} />
-        <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/account-settings" element={<UserManagementPage />} />
-        <Route path="/audit-logs" element={<AuditLogsPage />} />
+        {/* ── Super Admin: accounts and audit log only ── */}
+        <Route element={<RequireRole roles={["super_admin"]} />}>
+          <Route path="/account-settings" element={<UserManagementPage />} />
+          <Route path="/audit-logs" element={<AuditLogsPage />} />
+        </Route>
+
+        {/* ── Administrator: review queue, PWD records, case management ── */}
+        <Route element={<RequireRole roles={["administrator"]} />}>
+          <Route path="/referrals/pending" element={<PendingApprovalPage />} />
+          <Route path="/pwd-profiles/new" element={<PwdProfileFormPage />} />
+          <Route path="/pwd-profiles/:id/edit" element={<PwdProfileFormPage />} />
+          <Route path="/at-risk" element={<AtRiskCasesPage />} />
+          <Route path="/at-risk/:caseId" element={<CaseDetailPage />} />
+          <Route path="/case-notes" element={<CaseNotesPage />} />
+          <Route path="/reports" element={<ReportsPage />} />
+        </Route>
+
+        {/* ── BHW: authors referrals ── */}
+        <Route element={<RequireRole roles={["bhw"]} />}>
+          <Route path="/referrals/new" element={<CreateReferralPage />} />
+        </Route>
+
+        {/* ── Shared between the two case-work roles ── */}
+        <Route element={<RequireRole roles={["administrator", "bhw"]} />}>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/pwd-profiles" element={<PwdProfilesPage />} />
+          <Route path="/pwd-profiles/:id" element={<PwdProfileViewPage />} />
+          {/* Welfare: /assessments = dashboard; /assessments/new or /assessments/new/:pwdId = form */}
+          <Route path="/assessments" element={<WelfareDashboardPage />} />
+          <Route path="/assessments/new" element={<WelfareAssessmentPage />} />
+          <Route path="/assessments/new/:pwdId" element={<WelfareAssessmentPage />} />
+          <Route path="/referrals" element={<ReferralTrackingPage />} />
+        </Route>
+
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<RootRedirect />} />
       </Route>
     </Routes>
   );
@@ -78,6 +107,8 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <AppRoutes />
+        {/* Global toast host — every section reports through lib/notify.ts. */}
+        <Toaster position="top-right" richColors closeButton />
       </AuthProvider>
     </BrowserRouter>
   );

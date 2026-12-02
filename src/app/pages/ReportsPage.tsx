@@ -81,14 +81,14 @@ export function ReportsPage() {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" data-print-area>
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Reports</h1>
           <p className="text-sm text-gray-500 mt-1">Generate, view, and export system reports</p>
         </div>
         {generated && (
-          <div className="flex gap-2">
+          <div className="flex gap-2 no-print">
             <button
               onClick={() => window.print()}
               className="flex items-center gap-2 px-4 py-2 border border-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-50 transition-colors"

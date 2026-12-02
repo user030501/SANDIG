@@ -37,6 +37,19 @@ enum ReferralStatus {
   Cancelled
 }
 
+// The internal approval lifecycle, deliberately a SEPARATE axis from
+// ReferralStatus above. A referral is drafted and submitted by a BHW, then
+// approved or returned by the Administrator. Only once it reaches Referred has
+// it actually left the office — which is where ReferralStatus (the downstream
+// tracking vocabulary: Pending, Received, In Progress, …) takes over.
+enum ReferralWorkflowStatus {
+  Draft
+  Submitted
+  Approved
+  Returned
+  Referred
+}
+
 enum FollowUpStatus {
   Scheduled
   Completed
@@ -71,6 +84,14 @@ enum UserStatus {
   Inactive
 }
 
+// Three roles, and only three. Stored as the snake_case literals the frontend
+// union uses, so no codec translation is needed for this one.
+enum UserRole {
+  SuperAdmin    @map("super_admin")
+  Administrator @map("administrator")
+  Bhw           @map("bhw")
+}
+
 enum UpdateType {
   Referral
   Status
@@ -81,16 +102,29 @@ enum UpdateType {
 
 // ── Users ────────────────────────────────────────────────────────────────────
 
-// Single-Administrator model (manuscript Section 1.5, FR-23). The system has
-// exactly one direct user type: the Administrator / Assigned PWD Coordinator.
-// The Barangay Health Center is an external, non-login entity and is therefore
-// deliberately not represented here.
+// Three-role model, superseding the single-Administrator design of manuscript
+// Section 1.5 / FR-23 (the panel judged a single-user system too heavy a
+// workload for one coordinator):
+//
+//   super_admin    — manages accounts and reads the audit log. No case work.
+//   administrator  — the Assigned PWD Coordinator. Reviews and approves or
+//                    returns referrals, manages PWD records. Cannot author
+//                    referrals, cannot manage accounts.
+//   bhw            — Barangay Health Worker / Referral Encoder. Records
+//                    assessments, drafts and submits referrals, revises the
+//                    ones sent back. Cannot approve or delete.
+//
+// The Barangay Health Center itself remains an external, non-login entity.
+//
+// Deactivation is `status` (Active/Inactive), which login already enforces —
+// there is deliberately no separate is_active flag, so there is exactly one
+// source of truth for whether an account may sign in.
 model SystemUser {
   id            String     @id @default(cuid())
   fullName      String
   username      String     @unique
   passwordHash  String
-  role          String     @default("Administrator / Assigned PWD Coordinator")
+  role          UserRole   @default(Bhw)
   status        UserStatus @default(Active)
   lastLogin     DateTime?
   contactNumber String     @default("")
@@ -100,6 +134,8 @@ model SystemUser {
   assessments         Assessment[] @relation("AssessedBy")
   confirmedAssessments Assessment[] @relation("ConfirmedBy")
   auditLogs           AuditLog[]
+  createdReferrals    Referral[]   @relation("ReferralCreatedBy")
+  reviewedReferrals   Referral[]   @relation("ReferralReviewedBy")
 
   @@map("system_users")
 }
@@ -121,8 +157,12 @@ model PwdProfile {
   assistiveDevice       String         @default("None")
   householdSize         Int            @default(1)
   livingCondition       String         @default("")
-  incomeBracket         String         @default("")
   supportSituation      String         @default("")
+  // Household reach-back, separate from the PWD's own contactNumber: the PWD
+  // may not hold a phone themselves. Either is optional; at least one is
+  // requested by the form so a referral always has someone to call.
+  householdContactNumber String        @default("")
+  householdEmail        String         @default("")
   caregiverName         String         @default("None")
   caregiverRelationship String         @default("N/A")
   caregiverContact      String         @default("N/A")
@@ -138,9 +178,26 @@ model PwdProfile {
   assessments Assessment[]
   referrals   Referral[]
   atRiskCase  AtRiskCase?
+  // Disabilities BEYOND the primary one above. `disabilityType` remains the
+  // primary disability — the one printed on the PWD ID card — and is what the
+  // reports and list filters group by. This table carries any co-occurring
+  // disabilities, which a single column could not express.
+  additionalDisabilities PwdDisability[]
 
   @@index([riskStatus])
   @@map("pwd_profiles")
+}
+
+model PwdDisability {
+  id    String         @id @default(cuid())
+  pwdId String
+  pwd   PwdProfile     @relation(fields: [pwdId], references: [id], onDelete: Cascade)
+  type  DisabilityType
+
+  // A disability is recorded once per PWD, and never as a duplicate of the
+  // primary — both are enforced in profiles.routes.ts as well.
+  @@unique([pwdId, type])
+  @@map("pwd_disabilities")
 }
 
 // ── Assessments ──────────────────────────────────────────────────────────────
@@ -254,11 +311,28 @@ model Referral {
   status         ReferralStatus @default(Pending)
   outcome        String         @default("")
   remarks        String         @default("")
+
+  // ── Approval workflow (BHW drafts → Administrator reviews) ────────────────
+  // Draft → Submitted → Approved | Returned → (BHW edits) → Submitted →
+  // Approved → Referred. Enforced server-side in referrals.routes.ts; the
+  // transition table there is authoritative, not the client.
+  workflowStatus ReferralWorkflowStatus @default(Draft)
+  createdById    String?
+  createdBy      SystemUser?    @relation("ReferralCreatedBy", fields: [createdById], references: [id])
+  submittedAt    DateTime?
+  reviewedById   String?
+  reviewedBy     SystemUser?    @relation("ReferralReviewedBy", fields: [reviewedById], references: [id])
+  reviewedAt     DateTime?
+  /** Required when the Administrator returns a referral; the BHW reads it to know what to fix. */
+  reviewRemarks  String         @default("")
+
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
   @@index([status])
   @@index([followUpDate])
+  @@index([workflowStatus])
+  @@index([createdById])
   @@map("referrals")
 }
 
@@ -283,7 +357,10 @@ model AuditLog {
   user     SystemUser? @relation(fields: [userId], references: [id])
   userName String
   action   String
+  /** The entity class the action touched, e.g. "Referrals", "Account Settings". */
   module   String
+  /** The specific row acted on, when the route identifies one. Empty otherwise. */
+  entityId String   @default("")
   method   String   @default("")
   path     String   @default("")
   status   Int      @default(0)

@@ -3,14 +3,16 @@
 // page can be pointed at the API without touching its rendering code.
 
 import type {
-  Assessment, AtRiskCase, AuditLog, PwdProfile, Referral, RecentUpdate, SystemUser,
+  Assessment, AtRiskCase, AuditLog, DisabilityType, PwdProfile, Referral,
+  RecentUpdate, SystemUser,
 } from "@prisma/client";
 import {
   toApiRisk, toApiReferralStatus, toApiDisability, toApiFollowUp,
-  toApiPwdIdStatus, toApiCaseStatus, toApiUserStatus, toApiUpdateType,
+  toApiPwdIdStatus, toApiCaseStatus, toApiUserStatus, toApiUpdateType, toApiRole,
   toIsoDate, toIsoDateTime,
 } from "./codecs";
 import { INDICATOR_KEYS } from "./riskEngine";
+import { ROLE_TITLES } from "./middleware/auth";
 
 /** Age in whole years, derived rather than stored so it can never go stale. */
 export function ageFrom(dateOfBirth: Date, now = new Date()): number {
@@ -20,7 +22,12 @@ export function ageFrom(dateOfBirth: Date, now = new Date()): number {
   return age;
 }
 
-export function serializeProfile(p: PwdProfile, lastAssessment?: Date | null) {
+type ProfileWithDisabilities = PwdProfile & {
+  additionalDisabilities?: { type: DisabilityType }[];
+};
+
+export function serializeProfile(p: ProfileWithDisabilities, lastAssessment?: Date | null) {
+  const additional = (p.additionalDisabilities ?? []).map((d) => toApiDisability(d.type));
   return {
     id: p.id,
     fullName: p.fullName,
@@ -30,15 +37,20 @@ export function serializeProfile(p: PwdProfile, lastAssessment?: Date | null) {
     address: p.address,
     contactNumber: p.contactNumber,
     civilStatus: p.civilStatus,
+    // Primary disability — the one on the PWD ID card, and what reports group by.
     disabilityType: toApiDisability(p.disabilityType),
+    additionalDisabilities: additional,
+    /** Every disability, primary first. Convenient for display; derived, not stored. */
+    disabilityTypes: [toApiDisability(p.disabilityType), ...additional],
     pwdIdNumber: p.pwdIdNumber,
     pwdIdStatus: toApiPwdIdStatus(p.pwdIdStatus),
     dateRegistered: toIsoDate(p.dateRegistered),
     assistiveDevice: p.assistiveDevice,
     householdSize: p.householdSize,
     livingCondition: p.livingCondition,
-    incomeBracket: p.incomeBracket,
     supportSituation: p.supportSituation,
+    householdContactNumber: p.householdContactNumber,
+    householdEmail: p.householdEmail,
     caregiverName: p.caregiverName,
     caregiverRelationship: p.caregiverRelationship,
     caregiverContact: p.caregiverContact,
@@ -152,7 +164,13 @@ export function serializeAtRiskCase(c: CaseWithRelations) {
   };
 }
 
-export function serializeReferral(r: Referral & { pwd?: { fullName: string } | null }) {
+type ReferralWithNames = Referral & {
+  pwd?: { fullName: string } | null;
+  createdBy?: { fullName: string } | null;
+  reviewedBy?: { fullName: string } | null;
+};
+
+export function serializeReferral(r: ReferralWithNames) {
   return {
     id: r.id,
     pwdId: r.pwdId,
@@ -169,6 +187,15 @@ export function serializeReferral(r: Referral & { pwd?: { fullName: string } | n
     status: toApiReferralStatus(r.status),
     outcome: r.outcome,
     remarks: r.remarks,
+    // Approval workflow — a separate axis from `status` above.
+    workflowStatus: r.workflowStatus,
+    createdById: r.createdById ?? "",
+    createdByName: r.createdBy?.fullName ?? "",
+    submittedAt: toIsoDateTime(r.submittedAt),
+    reviewedById: r.reviewedById ?? "",
+    reviewedByName: r.reviewedBy?.fullName ?? "",
+    reviewedAt: toIsoDateTime(r.reviewedAt),
+    reviewRemarks: r.reviewRemarks,
   };
 }
 
@@ -186,14 +213,21 @@ export const serializeAuditLog = (l: AuditLog) => ({
   user: l.userName,
   action: l.action,
   module: l.module,
+  entityId: l.entityId,
   dateTime: toIsoDateTime(l.dateTime),
 });
 
+/**
+ * `role` is the machine value the frontend branches on; `roleTitle` is the
+ * human label for display. Emitting both means no page has to hard-code the
+ * wording of a role, and the label can be reworded in exactly one place.
+ */
 export const serializeUser = (u: SystemUser) => ({
   id: u.id,
   fullName: u.fullName,
   username: u.username,
-  role: u.role,
+  role: toApiRole(u.role),
+  roleTitle: ROLE_TITLES[toApiRole(u.role)],
   status: toApiUserStatus(u.status),
   lastLogin: toIsoDateTime(u.lastLogin),
   contactNumber: u.contactNumber,

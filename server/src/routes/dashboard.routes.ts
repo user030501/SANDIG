@@ -6,6 +6,7 @@ import { prisma } from "../prisma";
 import { asyncHandler } from "../middleware/errors";
 import { INDICATOR_KEYS } from "../riskEngine";
 import { serializeRecentUpdate, serializeReferral, serializeAuditLog } from "../serializers";
+import { requireRole } from "../middleware/auth";
 
 export const dashboardRouter = Router();
 
@@ -37,8 +38,11 @@ const CONCERN_ORDER: (typeof INDICATOR_KEYS)[number][] = [
   "urgentMedicalCondition",
 ];
 
+// Stats and the activity feed are case-work views. The Super Admin reaches
+// this router only for the audit log below.
 dashboardRouter.get(
   "/",
+  requireRole("administrator", "bhw"),
   asyncHandler(async (_req, res) => {
     const activeProfiles = { active: true };
 
@@ -132,9 +136,14 @@ dashboardRouter.get(
   })
 );
 
-/** FR-22 audit trail, newest first. */
+/**
+ * FR-22 audit trail, newest first. Super Admin only and read-only: the audit
+ * log is the oversight record for the other two roles, so neither of them may
+ * read it, and nothing may edit it.
+ */
 dashboardRouter.get(
   "/audit-logs",
+  requireRole("super_admin"),
   asyncHandler(async (req, res) => {
     const limit = Math.min(Number(req.query.limit ?? 100), 500);
     const logs = await prisma.auditLog.findMany({
@@ -147,6 +156,7 @@ dashboardRouter.get(
 
 dashboardRouter.get(
   "/recent-updates",
+  requireRole("administrator", "bhw"),
   asyncHandler(async (req, res) => {
     const limit = Math.min(Number(req.query.limit ?? 10), 50);
     const updates = await prisma.recentUpdate.findMany({

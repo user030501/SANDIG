@@ -38,6 +38,26 @@ const MODULE_RULES: ModuleRule[] = [
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+/** Past-tense phrasing for each referral workflow move. */
+const WORKFLOW_VERBS: Record<string, string> = {
+  submit: "submitted for approval",
+  approve: "approved",
+  return: "returned with remarks",
+  refer: "marked as referred",
+};
+
+/**
+ * The row an action touched, pulled from the URL. Every write route in this API
+ * identifies its target as the first path segment after the module, so one rule
+ * covers all of them: /api/referrals/<id>/workflow → <id>.
+ */
+function entityIdFrom(path: string): string {
+  const match = /^\/api\/[^/]+\/([^/]+)/.exec(path);
+  const candidate = match?.[1] ?? "";
+  // Sub-resources like /api/dashboard/audit-logs are not entity ids.
+  return /^[a-z0-9]{20,}$/i.test(candidate) ? candidate : "";
+}
+
 /**
  * Human-readable action text, matching the phrasing already used in the UI.
  *
@@ -46,7 +66,12 @@ const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  * so by the time the `finish` event fires it may read "/login" instead of
  * "/api/auth/login". The caller captures it synchronously up front.
  */
-function describeAction(method: string, path: string, status: number): string {
+function describeAction(
+  method: string,
+  path: string,
+  status: number,
+  workflowAction?: string
+): string {
   const ok = status < 400;
   const failed = ok ? "" : " (failed)";
 
@@ -57,16 +82,28 @@ function describeAction(method: string, path: string, status: number): string {
   if (/^\/api\/assessments/.test(path) && method === "POST") return `Submitted health assessment${failed}`;
   if (/^\/api\/assessments\/.+\/confirm/.test(path)) return `Confirmed risk classification${failed}`;
   if (/^\/api\/predictions/.test(path)) return `Requested risk prediction${failed}`;
-  if (/^\/api\/referrals/.test(path) && method === "POST") return `Created health referral${failed}`;
+  // Workflow moves are the audit trail the panel actually reads, so the action
+  // verb is recorded rather than a generic "updated referral".
+  if (/^\/api\/referrals\/.+\/workflow/.test(path)) {
+    return `Referral ${WORKFLOW_VERBS[workflowAction ?? ""] ?? "workflow change"}${failed}`;
+  }
   if (/^\/api\/referrals\/.+\/status/.test(path)) return `Updated referral status${failed}`;
   if (/^\/api\/referrals\/.+\/follow-up/.test(path)) return `Recorded follow-up outcome${failed}`;
+  if (/^\/api\/referrals\/[^/]+$/.test(path) && method === "PATCH") return `Revised referral${failed}`;
+  if (/^\/api\/referrals/.test(path) && method === "POST") return `Drafted health referral${failed}`;
   if (/^\/api\/pwd-profiles/.test(path)) {
     if (method === "POST") return `Created PWD profile${failed}`;
     if (method === "DELETE") return `Archived PWD profile${failed}`;
     return `Updated PWD profile${failed}`;
   }
   if (/^\/api\/settings/.test(path)) return `Updated configuration${failed}`;
-  if (/^\/api\/users/.test(path)) return `Updated account information${failed}`;
+  if (/^\/api\/users\/.+\/reset-password/.test(path)) return `Reset an account password${failed}`;
+  if (/^\/api\/users\/.+\/deactivate/.test(path)) return `Deactivated an account${failed}`;
+  if (/^\/api\/users\/.+\/activate/.test(path)) return `Reactivated an account${failed}`;
+  if (/^\/api\/users/.test(path)) {
+    if (method === "POST") return `Created a user account${failed}`;
+    return `Updated account information${failed}`;
+  }
 
   return `${method} ${path}${failed}`;
 }
@@ -75,6 +112,9 @@ export function auditLogger(req: Request, res: Response, next: NextFunction): vo
   // Captured now, before any mounted router can rewrite req.url/req.path.
   const fullPath = req.path;
   const method = req.method;
+  // Read up front too: a handler is free to mutate req.body.
+  const workflowAction =
+    typeof req.body?.action === "string" ? (req.body.action as string) : undefined;
 
   const rule = MODULE_RULES.find((r) => r.test.test(fullPath));
   const isWrite = WRITE_METHODS.has(method);
@@ -89,13 +129,22 @@ export function auditLogger(req: Request, res: Response, next: NextFunction): vo
     // The user may only be populated by the login handler itself, so read it
     // at completion time rather than up front.
     const user = req.user;
+
+    // A failed login has no req.user, so without this the row would read
+    // "Unauthenticated" and lose the one detail an incident review needs: which
+    // account was being guessed at. The login route puts it here.
+    const attempted =
+      typeof res.locals?.attemptedUsername === "string" ? res.locals.attemptedUsername : null;
+
     void prisma.auditLog
       .create({
         data: {
           userId: user?.id ?? null,
-          userName: user?.fullName ?? "Unauthenticated",
-          action: describeAction(method, fullPath, res.statusCode),
+          userName:
+            user?.fullName ?? (attempted ? `Unauthenticated (tried "${attempted}")` : "Unauthenticated"),
+          action: describeAction(method, fullPath, res.statusCode, workflowAction),
           module: rule!.module,
+          entityId: entityIdFrom(fullPath),
           method,
           path: fullPath,
           status: res.statusCode,

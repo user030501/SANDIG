@@ -14,6 +14,7 @@ import {
 import { fromApiRisk } from "../codecs";
 import { serializeAssessment } from "../serializers";
 import { predictRisk } from "../aiClient";
+import { requireRole } from "../middleware/auth";
 
 export const assessmentsRouter = Router();
 
@@ -182,8 +183,12 @@ const confirmSchema = z.object({
  * `overridden` records whether the chosen level differs from the suggestion,
  * which is the more severe of the rule-based and AI tiers.
  */
+// FR-10/FR-11 — confirming or overriding a risk classification is the
+// Administrator's judgement call. A BHW records the assessment; they do not
+// decide what it means.
 assessmentsRouter.post(
   "/:id/confirm",
+  requireRole("administrator"),
   asyncHandler(async (req, res) => {
     const { confirmedLevel } = confirmSchema.parse(req.body);
     const level = fromApiRisk(confirmedLevel);

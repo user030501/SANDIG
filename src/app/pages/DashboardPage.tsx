@@ -67,6 +67,10 @@ function StatCard({
 
 export function DashboardPage() {
   const { user } = useAuth();
+  // The dashboard is shared by both case-work roles, so each action it offers
+  // has to be gated the same way the sidebar and the server gate it.
+  const isAdmin = user?.role === "administrator";
+  const isBhw = user?.role === "bhw";
   const navigate = useNavigate();
   const { data, loading, error } = useApi<DashboardData>("/dashboard");
 
@@ -104,19 +108,25 @@ export function DashboardPage() {
           <p className="text-gray-500 text-sm mt-1">Welcome back, {user?.fullName}</p>
         </div>
         <div className="flex gap-2">
-          <button
-            onClick={() => navigate("/pwd-profiles/new")}
-            className="flex items-center gap-2 px-4 py-2 text-white text-sm rounded-lg transition-colors"
-            style={{ backgroundColor: "#2142A6" }}
-          >
-            <Plus size={16} /> Add PWD
-          </button>
-          <button
-            onClick={() => navigate("/referrals/new")}
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            <ArrowRightLeft size={16} /> Create Referral
-          </button>
+          {/* Only the Administrator maintains the PWD register. */}
+          {isAdmin && (
+            <button
+              onClick={() => navigate("/pwd-profiles/new")}
+              className="flex items-center gap-2 px-4 py-2 text-white text-sm rounded-lg transition-colors"
+              style={{ backgroundColor: "#2142A6" }}
+            >
+              <Plus size={16} /> Add PWD
+            </button>
+          )}
+          {/* Only the BHW authors referrals. */}
+          {isBhw && (
+            <button
+              onClick={() => navigate("/referrals/new")}
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-50 transition-colors"
+            >
+              <ArrowRightLeft size={16} /> Create Referral
+            </button>
+          )}
         </div>
       </div>
 
@@ -337,13 +347,6 @@ export function DashboardPage() {
             <History size={16} style={{ color: "#2BB7A9" }} />
             <h3 className="font-semibold text-gray-800">Recent Updates</h3>
           </div>
-          <button
-            onClick={() => navigate("/audit-logs")}
-            className="text-xs hover:underline"
-            style={{ color: "#2142A6" }}
-          >
-            View audit logs
-          </button>
         </div>
         <p className="text-xs text-gray-400 mb-4">Latest activity recorded in the system</p>
 
@@ -377,13 +380,15 @@ export function DashboardPage() {
       <div className="bg-white rounded-xl border border-gray-200 p-5">
         <h3 className="font-semibold text-gray-800 mb-4">Quick Actions</h3>
         <div className="flex flex-wrap gap-3">
-          <button
-            onClick={() => navigate("/pwd-profiles/new")}
-            className="flex items-center gap-2 px-4 py-2 text-sm rounded-lg border transition-colors"
-            style={{ backgroundColor: "#EEF0FF", color: "#2142A6", borderColor: "#c7d2fe" }}
-          >
-            <Plus size={15} /> Add PWD Profile
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => navigate("/pwd-profiles/new")}
+              className="flex items-center gap-2 px-4 py-2 text-sm rounded-lg border transition-colors"
+              style={{ backgroundColor: "#EEF0FF", color: "#2142A6", borderColor: "#c7d2fe" }}
+            >
+              <Plus size={15} /> Add PWD Profile
+            </button>
+          )}
           <button
             onClick={() => navigate("/assessments")}
             className="flex items-center gap-2 px-4 py-2 border text-sm rounded-lg transition-colors"
@@ -391,20 +396,26 @@ export function DashboardPage() {
           >
             <ClipboardList size={15} /> New Assessment
           </button>
-          <button
-            onClick={() => navigate("/referrals/new")}
-            className="flex items-center gap-2 px-4 py-2 border text-sm rounded-lg transition-colors"
-            style={{ backgroundColor: "#FFF7ED", color: "#c2410c", borderColor: "#fed7aa" }}
-          >
-            <ArrowRightLeft size={15} /> Create Referral
-          </button>
-          <button
-            onClick={() => navigate("/reports")}
-            className="flex items-center gap-2 px-4 py-2 border text-sm rounded-lg transition-colors"
-            style={{ backgroundColor: "#F0FDF4", color: "#15803d", borderColor: "#bbf7d0" }}
-          >
-            <FileText size={15} /> Generate Report
-          </button>
+          {isBhw && (
+            <button
+              onClick={() => navigate("/referrals/new")}
+              className="flex items-center gap-2 px-4 py-2 border text-sm rounded-lg transition-colors"
+              style={{ backgroundColor: "#FFF7ED", color: "#c2410c", borderColor: "#fed7aa" }}
+            >
+              <ArrowRightLeft size={15} /> Create Referral
+            </button>
+          )}
+          {/* Reports are Administrator-only on the server; a BHW clicking this
+              would simply be bounced back to their own landing page. */}
+          {isAdmin && (
+            <button
+              onClick={() => navigate("/reports")}
+              className="flex items-center gap-2 px-4 py-2 border text-sm rounded-lg transition-colors"
+              style={{ backgroundColor: "#F0FDF4", color: "#15803d", borderColor: "#bbf7d0" }}
+            >
+              <FileText size={15} /> Generate Report
+            </button>
+          )}
         </div>
       </div>
     </div>

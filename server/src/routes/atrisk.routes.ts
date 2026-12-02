@@ -6,6 +6,7 @@ import { prisma } from "../prisma";
 import { asyncHandler, HttpError } from "../middleware/errors";
 import { fromApiFollowUp } from "../codecs";
 import { serializeAtRiskCase } from "../serializers";
+import { requireRole } from "../middleware/auth";
 import { RISK_SORT_ORDER } from "../ordering";
 
 export const atRiskRouter = Router();
@@ -64,8 +65,11 @@ const statusSchema = z.object({
   status: z.enum(["Open", "Reviewed", "Closed"]),
 });
 
+// Case management is the Administrator's. A BHW may read a flagged case but
+// never change its status or follow-up.
 atRiskRouter.patch(
   "/:id/status",
+  requireRole("administrator"),
   asyncHandler(async (req, res) => {
     const { status } = statusSchema.parse(req.body);
     const found = await prisma.atRiskCase.findUnique({
@@ -112,6 +116,7 @@ const followUpSchema = z.object({
 
 atRiskRouter.patch(
   "/:id/follow-up",
+  requireRole("administrator"),
   asyncHandler(async (req, res) => {
     const { followUpStatus } = followUpSchema.parse(req.body);
     const found = await prisma.atRiskCase.findUnique({ where: { id: req.params.id } });

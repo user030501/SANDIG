@@ -2,23 +2,44 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { api } from "../lib/api";
 
 /**
- * SANDIG has exactly one direct user type: the Administrator, who is the
- * Assigned PWD Coordinator (manuscript Section 1.5, FR-23). The Barangay Health
- * Center and other referred offices are external entities that never log in, so
- * they are deliberately not modelled as roles here.
+ * SANDIG has three roles, superseding the single-Administrator design of
+ * manuscript Section 1.5 / FR-23 (the panel judged a single-user system too
+ * heavy a workload for one coordinator):
+ *
+ *   super_admin    — manages accounts, reads the audit log. No case work.
+ *   administrator  — the Assigned PWD Coordinator. Reviews and approves or
+ *                    returns referrals, manages PWD records.
+ *   bhw            — Barangay Health Worker / Referral Encoder. Records
+ *                    assessments, drafts and submits referrals.
+ *
+ * The Barangay Health Center and other referred offices remain external
+ * entities that never log in, so they are still not modelled as roles.
+ *
+ * These literals match the UserRole enum in schema.prisma exactly.
  */
-export type UserRole = "administrator";
+export type UserRole = "super_admin" | "administrator" | "bhw";
 
 export const ROLE_LABELS: Record<UserRole, string> = {
+  super_admin: "Super Admin",
   administrator: "Administrator",
+  bhw: "BHW",
+};
+
+/** Where each role lands after signing in — every role has a different home. */
+export const ROLE_HOME: Record<UserRole, string> = {
+  super_admin: "/account-settings",
+  administrator: "/referrals/pending",
+  bhw: "/referrals",
 };
 
 export interface AuthUser {
   id: string;
   fullName: string;
   username: string;
-  /** Free-text title from the server, e.g. "Administrator / Assigned PWD Coordinator". */
-  role: string;
+  /** Machine value — branch on this, never on the display title. */
+  role: UserRole;
+  /** Human label from the server, e.g. "Administrator / Assigned PWD Coordinator". */
+  roleTitle: string;
   status?: string;
   lastLogin?: string;
   contactNumber?: string;
@@ -28,15 +49,20 @@ interface AuthContextValue {
   user: AuthUser | null;
   /** True while the initial session probe is in flight. */
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  /** Convenience for the many `user?.role === x` checks in the pages. */
+  hasRole: (...roles: UserRole[]) => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   loading: true,
-  login: async () => {},
+  login: async () => {
+    throw new Error("AuthProvider is missing.");
+  },
   logout: async () => {},
+  hasRole: () => false,
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -63,9 +89,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Returns the user so the login page can redirect to the right landing page
+  // without waiting for a state update to flush.
   async function login(username: string, password: string) {
     const res = await api.post<{ user: AuthUser }>("/auth/login", { username, password });
     setUser(res.user);
+    return res.user;
   }
 
   async function logout() {
@@ -76,8 +105,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  function hasRole(...roles: UserRole[]) {
+    return user ? roles.includes(user.role) : false;
+  }
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, hasRole }}>
       {children}
     </AuthContext.Provider>
   );

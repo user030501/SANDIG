@@ -10,35 +10,53 @@ import {
   Settings,
   LogOut,
   ShieldCheck,
-  Smartphone,
   StickyNote,
   ChevronLeft,
   ChevronRight,
+  Inbox,
+  FilePlus,
 } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
+import { useAuth, type UserRole } from "../context/AuthContext";
 import logoIcon from "@/imports/image-2.png";
 
 interface NavItem {
   label: string;
   path: string;
   icon: React.ReactNode;
+  /** Roles that may see this item. Items are hidden, not disabled. */
+  roles: UserRole[];
 }
 
-// SANDIG has a single user type (the Administrator / Assigned PWD Coordinator),
-// so there is no per-role nav filtering — every item is visible once signed in.
+// Navigation is filtered by role: an item a role cannot use is absent from the
+// sidebar entirely rather than shown greyed out, so the UI never advertises an
+// action that would be refused. The same rules are enforced again by the route
+// guards in App.tsx and, independently, by the server.
+//
+// The `roles` list here must agree with the <RequireRole> groupings in App.tsx.
+
+const ALL_CASE_WORK: UserRole[] = ["administrator", "bhw"];
 
 const NAV_ITEMS: NavItem[] = [
-  { label: "Dashboard", path: "/dashboard", icon: <LayoutDashboard size={18} /> },
-  { label: "PWD Profiles", path: "/pwd-profiles", icon: <UserCircle size={18} /> },
-  { label: "Welfare Assessment", path: "/assessments", icon: <ClipboardList size={18} /> },
-  { label: "At-Risk Cases", path: "/at-risk", icon: <AlertTriangle size={18} /> },
-  { label: "Referrals", path: "/referrals", icon: <ArrowRightLeft size={18} /> },
-  { label: "Case Notes", path: "/case-notes", icon: <StickyNote size={18} /> },
-  { label: "Mobile Case Update", path: "/mobile-update", icon: <Smartphone size={18} /> },
-  { label: "Reports", path: "/reports", icon: <FileText size={18} /> },
-  { label: "Account Settings", path: "/account-settings", icon: <Users size={18} /> },
-  { label: "Audit Logs", path: "/audit-logs", icon: <ShieldCheck size={18} /> },
-  { label: "Settings", path: "/settings", icon: <Settings size={18} /> },
+  // ── Case work ──
+  { label: "Dashboard", path: "/dashboard", icon: <LayoutDashboard size={18} />, roles: ALL_CASE_WORK },
+  { label: "PWD Profiles", path: "/pwd-profiles", icon: <UserCircle size={18} />, roles: ALL_CASE_WORK },
+  { label: "Welfare Assessment", path: "/assessments", icon: <ClipboardList size={18} />, roles: ALL_CASE_WORK },
+  // The Administrator's review queue — the BHW has nothing to approve.
+  { label: "Pending Approval", path: "/referrals/pending", icon: <Inbox size={18} />, roles: ["administrator"] },
+  // The BHW's authoring action. The Administrator reviews but never creates.
+  { label: "Create Referral", path: "/referrals/new", icon: <FilePlus size={18} />, roles: ["bhw"] },
+  { label: "My Referrals", path: "/referrals", icon: <ArrowRightLeft size={18} />, roles: ["bhw"] },
+  { label: "Referrals", path: "/referrals", icon: <ArrowRightLeft size={18} />, roles: ["administrator"] },
+  { label: "At-Risk Cases", path: "/at-risk", icon: <AlertTriangle size={18} />, roles: ["administrator"] },
+  { label: "Case Notes", path: "/case-notes", icon: <StickyNote size={18} />, roles: ["administrator"] },
+  { label: "Reports", path: "/reports", icon: <FileText size={18} />, roles: ["administrator"] },
+
+  // ── Super Admin only ──
+  { label: "User Management", path: "/account-settings", icon: <Users size={18} />, roles: ["super_admin"] },
+  { label: "Audit Logs", path: "/audit-logs", icon: <ShieldCheck size={18} />, roles: ["super_admin"] },
+
+  // ── Everyone ──
+  { label: "Settings", path: "/settings", icon: <Settings size={18} />, roles: ["super_admin", "administrator", "bhw"] },
 ];
 
 // Brand palette constants
@@ -61,7 +79,16 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const visibleItems = user ? NAV_ITEMS : [];
+  const visibleItems = user ? NAV_ITEMS.filter((i) => i.roles.includes(user.role)) : [];
+
+  // "/referrals" is now a parent of "/referrals/pending" and "/referrals/new",
+  // so a plain startsWith would light up two items at once. The longest
+  // matching path wins instead, which is the one actually being viewed.
+  const activePath = visibleItems
+    .filter(
+      (i) => location.pathname === i.path || location.pathname.startsWith(i.path + "/")
+    )
+    .reduce((best, i) => (i.path.length > best.length ? i.path : best), "");
 
   function handleLogout() {
     void logout().finally(() => navigate("/"));
@@ -126,7 +153,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         >
           <div className="text-sm font-semibold text-white truncate leading-snug">{user.fullName}</div>
           <div className="text-xs truncate mt-0.5" style={{ color: BRAND.mutedText }}>
-            {user.role}
+            {user.roleTitle}
           </div>
         </div>
       )}
@@ -136,7 +163,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
           className="flex justify-center px-3 py-2"
         >
           <div
-            title={`${user.fullName} · ${user.role}`}
+            title={`${user.fullName} · ${user.roleTitle}`}
             style={{ backgroundColor: BRAND.indigo }}
             className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0"
           >
@@ -148,12 +175,10 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-2">
         {visibleItems.map((item) => {
-          const active =
-            location.pathname === item.path ||
-            (item.path !== "/" && location.pathname.startsWith(item.path + "/"));
+          const active = item.path === activePath;
           return (
             <Link
-              key={item.path}
+              key={`${item.path}:${item.label}`}
               to={item.path}
               title={collapsed ? item.label : undefined}
               style={{

@@ -22,15 +22,22 @@ export interface PwdProfile {
   address: string;
   contactNumber: string;
   civilStatus: string;
+  /** Primary disability — the one on the PWD ID card. Reports group by this. */
   disabilityType: DisabilityType;
+  /** Co-occurring disabilities, never repeating the primary. */
+  additionalDisabilities: DisabilityType[];
+  /** Every disability, primary first. Derived server-side for display. */
+  disabilityTypes: DisabilityType[];
   pwdIdNumber: string;
   pwdIdStatus: PwdIdStatus;
   dateRegistered: string;
   assistiveDevice: string;
   householdSize: number;
   livingCondition: string;
-  incomeBracket: string;
   supportSituation: string;
+  /** Household reach-back — the PWD may not hold a phone themselves. */
+  householdContactNumber: string;
+  householdEmail: string;
   caregiverName: string;
   caregiverRelationship: string;
   caregiverContact: string;
@@ -106,6 +113,15 @@ export interface AtRiskCase {
   status: "Open" | "Reviewed" | "Closed";
 }
 
+/**
+ * The approval lifecycle, a separate axis from `ReferralStatus` below.
+ * Draft → Submitted → Approved | Returned → (BHW edits) → Submitted →
+ * Approved → Referred. Only once a referral is "Referred" does the downstream
+ * ReferralStatus tracking vocabulary apply to it.
+ */
+export type ReferralWorkflowStatus =
+  | "Draft" | "Submitted" | "Approved" | "Returned" | "Referred";
+
 export interface Referral {
   id: string;
   pwdId: string;
@@ -128,6 +144,17 @@ export interface Referral {
   status: ReferralStatus;
   outcome: string;
   remarks: string;
+
+  /** Approval workflow — see ReferralWorkflowStatus above. */
+  workflowStatus: ReferralWorkflowStatus;
+  createdById: string;
+  createdByName: string;
+  submittedAt: string;
+  reviewedById: string;
+  reviewedByName: string;
+  reviewedAt: string;
+  /** The Administrator's reason for returning it. Shown to the BHW verbatim. */
+  reviewRemarks: string;
 }
 
 /** Recent-activity feed entry shown on the Dashboard. */
@@ -144,7 +171,10 @@ export interface SystemUser {
   id: string;
   fullName: string;
   username: string;
-  role: string;
+  /** Machine value — branch on this. Matches the UserRole enum in the schema. */
+  role: "super_admin" | "administrator" | "bhw";
+  /** Human label for display, e.g. "Barangay Health Worker / Referral Encoder". */
+  roleTitle: string;
   status: "Active" | "Inactive";
   lastLogin: string;
   contactNumber: string;
@@ -155,6 +185,8 @@ export interface AuditLog {
   user: string;
   action: string;
   module: string;
+  /** The record the action touched, when the route identified one. */
+  entityId: string;
   dateTime: string;
 }
 

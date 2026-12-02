@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { useAuth } from "../context/AuthContext";
+import { useAuth, ROLE_HOME } from "../context/AuthContext";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Eye, EyeOff, Lock } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "../components/ui/alert-dialog";
 import logoIcon from "@/imports/image-2.png";
 
 export function LoginPage() {
@@ -15,14 +19,17 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
-      await login(username, password);
-      navigate("/dashboard");
+      // Each role has its own landing page — the Super Admin has no dashboard
+      // to show, and the two case-work roles start on different queues.
+      const signedIn = await login(username, password);
+      navigate(ROLE_HOME[signedIn.role], { replace: true });
     } catch (err) {
       // The server returns a deliberately uniform message so the form cannot be
       // used to probe which usernames exist.
@@ -142,14 +149,10 @@ export function LoginPage() {
               <Lock size={15} style={{ color: "#2142A6" }} />
               <h2 className="text-lg font-semibold text-gray-900">Sign In</h2>
             </div>
-            <div
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium mb-4"
-              style={{ backgroundColor: "#EEF0FF", color: "#2142A6" }}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" />
-              Administrator / Assigned PWD Coordinator
-            </div>
-            <p className="text-gray-400 text-sm mb-6">Enter your credentials to continue.</p>
+            {/* The role comes from the account, so the form cannot advertise one. */}
+            <p className="text-gray-400 text-sm mb-6">
+              Enter your credentials to continue. Your role determines what you see.
+            </p>
 
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
@@ -205,8 +208,13 @@ export function LoginPage() {
               </button>
 
               <div className="text-center">
+                {/* Password resets go through the Super Admin, who has the
+                    reset action in User Management. There is deliberately no
+                    self-service email flow: accounts carry no email address,
+                    and the barangay cannot rely on an internet connection. */}
                 <button
                   type="button"
+                  onClick={() => setHelpOpen(true)}
                   className="text-sm hover:underline transition-colors"
                   style={{ color: "#2142A6" }}
                 >
@@ -215,6 +223,35 @@ export function LoginPage() {
               </div>
             </form>
           </div>
+
+          <AlertDialog open={helpOpen} onOpenChange={setHelpOpen}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Forgot your password?</AlertDialogTitle>
+                <AlertDialogDescription asChild>
+                  <div className="space-y-3 text-sm">
+                    <p>
+                      Password resets are handled by your <strong>Super Admin</strong>, who can
+                      issue a new one from User Management.
+                    </p>
+                    <p>
+                      Contact them with your username, then sign in with the temporary password
+                      they give you and change it from Settings.
+                    </p>
+                    <p className="text-gray-500">
+                      SANDIG does not send reset emails — accounts are identified by username only,
+                      and the system is built to work without an internet connection.
+                    </p>
+                  </div>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogAction style={{ backgroundColor: "#2142A6" }}>
+                  Got it
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
 
           <p className="text-center text-xs text-gray-400 mt-5">
             Authorized personnel only.

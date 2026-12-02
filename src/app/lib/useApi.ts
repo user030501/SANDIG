@@ -13,7 +13,11 @@ interface State<T> {
  * Deliberately minimal — the app has no client cache and each page owns its own
  * data, so a query library would be more machinery than this needs.
  */
-export function useApi<T>(path: string | null, deps: unknown[] = []) {
+export function useApi<T>(
+  path: string | null,
+  deps: unknown[] = [],
+  options: { refreshMs?: number } = {}
+) {
   const [state, setState] = useState<State<T>>({ data: null, loading: true, error: null });
 
   const refetch = useCallback(() => {
@@ -44,6 +48,28 @@ export function useApi<T>(path: string | null, deps: unknown[] = []) {
   }, [path, ...deps]);
 
   useEffect(() => refetch(), [refetch]);
+
+  /**
+   * Optional polling, for queues that change because of someone ELSE's action —
+   * the Administrator's approval queue fills up when a BHW submits, and no
+   * action of the Administrator's own would otherwise trigger a refetch.
+   *
+   * Paused while the tab is hidden: there is no point polling a page nobody is
+   * looking at, and it resyncs on focus anyway.
+   */
+  const { refreshMs } = options;
+  useEffect(() => {
+    if (!refreshMs || path === null) return;
+    const tick = () => {
+      if (!document.hidden) refetch();
+    };
+    const timer = window.setInterval(tick, refreshMs);
+    window.addEventListener("focus", tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", tick);
+    };
+  }, [refreshMs, path, refetch]);
 
   return { ...state, refetch };
 }
